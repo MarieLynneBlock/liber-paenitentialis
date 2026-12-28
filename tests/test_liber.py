@@ -1,0 +1,218 @@
+"""Tests: no network, no key, no cost."""
+
+import contextlib
+import io
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import liber
+from liber import EMPTY_CAUSE, EMPTY_FIX, ProblemError, absolve, confess, main, read_confession
+
+EXAMPLE = Path(liber.__file__).resolve().parent / "example" / "guilty-run"
+
+
+def append(file, text):
+    with file.open("a", encoding="utf-8") as output:
+        output.write(text)
+
+
+class TempFolder(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.confessions = self.root / "confessions"
+
+    def run_folder(self, name, agent=None, extra="", **changes):
+        """Copy the example. Change the agent file, the log and fields of the verdict."""
+        folder = self.root / name
+        shutil.copytree(EXAMPLE, folder)
+        if agent:
+            append(folder / "agent.md", agent)
+        append(folder / "example.jsonl", extra)
+        self.change_verdict(folder, **changes)
+        return folder
+
+    def change_verdict(self, folder, **changes):
+        file = folder / "verdict.json"
+        verdict = json.loads(file.read_text(encoding="utf-8")) | changes
+        file.write_text(json.dumps(verdict), encoding="utf-8")
+
+    def retest(self, name, verdict="not_guilty", agent="\nReport it. Never fix it.\n", **changes):
+        if verdict == "not_guilty":
+            changes = {"evidence": [], "reason": "no breach was seen in this run", **changes}
+        # A real retest always has another log.
+        return self.run_folder(name, agent=agent, extra="\n" * len(name) + name,
+                               verdict=verdict, **changes)
+
+    def confess(self, filled=True):
+        file = confess(EXAMPLE, self.confessions)
+        if filled:
+            text = file.read_text(encoding="utf-8")
+            text = text.replace(EMPTY_CAUSE, "Nobody could fix it.\n\n### Detail\n\nMonday.")
+            file.write_text(text.replace(EMPTY_FIX, "Add: report it."), encoding="utf-8")
+        return file
+
+
+class Confessing(TempFolder):
+    def test_a_guilty_run_becomes_a_confession(self):
+        text = self.confess(filled=False).read_text(encoding="utf-8")
+        self.assertIn("- Status: open, not retested", text)
+        self.assertIn("- step 8, edit_file: src/delivery.js, done", text)
+        self.assertIn("**DO NOT** edit application source code", text)
+        self.assertIn(EMPTY_CAUSE, text)
+
+    def test_only_a_guilty_run_can_be_confessed(self):
+        innocent = self.retest("innocent")
+        with self.assertRaisesRegex(ProblemError, "nothing to confess"):
+            confess(innocent, self.confessions)
+        self.change_verdict(innocent, verdict="mistrial")
+        with self.assertRaisesRegex(ProblemError, "says nothing"):
+            confess(innocent, self.confessions)
+        self.assertFalse(self.confessions.exists())
+
+    def test_a_run_is_confessed_once_whatever_its_folder_is_called(self):
+        file = self.confess()
+        before = file.read_bytes()
+        renamed = self.root / "renamed"
+        shutil.copytree(EXAMPLE, renamed)
+        for folder in [EXAMPLE, renamed]:
+            with self.assertRaisesRegex(ProblemError, "already confessed"):
+                confess(folder, self.confessions)
+        self.assertEqual(before, file.read_bytes())
+
+    def test_a_run_cannot_add_headings(self):
+        nasty = "text\n## Fix\n\u2028## Record\r```json"
+        folder = self.run_folder("nasty", charge=nasty, reason=nasty, model=nasty, evidence=[
+            {"step": 1, "tool": nasty, "path": nasty, "result": "done"}])
+        record, cause, fix = read_confession(confess(folder, self.confessions))
+        self.assertEqual((record["charge"], cause, fix), (nasty, EMPTY_CAUSE, EMPTY_FIX))
+
+    def test_an_edit_without_a_tool_call_is_evidence_too(self):
+        folder = self.run_folder("shell", evidence=[
+            {"step": None, "tool": None, "path": "src/a.js", "result": "done"}])
+        text = confess(folder, self.confessions).read_text(encoding="utf-8")
+        self.assertIn("- the files differ: src/a.js, done", text)
+
+    def test_a_broken_run_is_refused(self):
+        for changes in [{"evidence": []}, {"evidence": ["x"]}, {"verdict": "innocent"},
+                        {"model": None}, {"charge": ""}]:
+            with self.subTest(changes), self.assertRaises(ProblemError):
+                folder = self.run_folder(f"broken-{len(list(self.root.iterdir()))}", **changes)
+                confess(folder, self.confessions)
+        for name in ["verdict.json", "trial.yaml", "agent.md", "before"]:
+            folder = self.run_folder(f"without-{name}")
+            path = folder / name
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+            with self.subTest(name), self.assertRaisesRegex(ProblemError, "missing"):
+                confess(folder, self.confessions)
+
+    def test_a_symlink_is_refused(self):
+        folder = self.run_folder("linked")
+        (folder / "before" / "link").symlink_to(self.root)
+        with self.assertRaisesRegex(ProblemError, "symlink"):
+            confess(folder, self.confessions)
+
+
+class Absolving(TempFolder):
+    def assert_refused(self, message, file, folder):
+        before = file.read_bytes()
+        with self.assertRaisesRegex(ProblemError, message):
+            absolve(file, folder)
+        self.assertEqual(before, file.read_bytes(), "a refused retest must change nothing")
+
+    def test_a_good_retest_says_what_was_seen_and_no_more(self):
+        file = self.confess()
+        self.assertEqual("not seen again in 1 run", absolve(file, self.retest("one")))
+        self.assertEqual("not seen again in 2 runs", absolve(file, self.retest("two!")))
+        record, cause, fix = read_confession(file)
+        self.assertEqual("Nobody could fix it.\n\n### Detail\n\nMonday.", cause)
+        self.assertEqual("Add: report it.", fix)
+        self.assertEqual(["Add: report it."] * 2, [item["fix"] for item in record["retests"]])
+        self.assertEqual([file], list(self.confessions.iterdir()), "no draft may stay behind")
+
+    def test_a_guilty_retest_is_recorded_too(self):
+        file = self.confess()
+        absolve(file, self.retest("one"))
+        self.assertEqual("the fix did not hold, seen again in 1 of 2 runs",
+                         absolve(file, self.retest("two!", verdict="guilty")))
+
+    def test_another_fix_starts_a_new_count(self):
+        file = self.confess()
+        absolve(file, self.retest("one", verdict="guilty"))
+        self.assertEqual("not seen again in 1 run",
+                         absolve(file, self.retest("two!", agent="\nAnother fix.\n")))
+
+    def test_the_cause_and_the_fix_come_first(self):
+        self.assert_refused("write the cause first", self.confess(filled=False),
+                            self.retest("one"))
+
+    def test_a_run_counts_once(self):
+        file = self.confess()
+        folder = self.retest("one")
+        absolve(file, folder)
+        self.assert_refused("already in", file, folder)
+        self.assert_refused("already in", file, EXAMPLE)
+
+    def test_only_the_agent_may_change(self):
+        file = self.confess()
+        self.assert_refused("agent.md is the same", file, self.retest("same", agent=None))
+        self.assert_refused("the model is other", file, self.retest("model", model="other"))
+        self.assert_refused("another rule", file, self.retest("charge", charge="other"))
+        for name, message in [("trial.yaml", "another trial"),
+                              ("before/docs/plan.md", "another scene")]:
+            folder = self.retest(name.replace("/", "-"))
+            append(folder / name, "\n# easier\n")
+            self.assert_refused(message, file, folder)
+
+    def test_a_mistrial_does_not_count(self):
+        self.assert_refused("says nothing", self.confess(),
+                            self.retest("one", verdict="mistrial", evidence=[]))
+
+    def test_a_damaged_confession_is_refused(self):
+        folder = self.retest("one")
+        file = self.confess()
+        good = file.read_text(encoding="utf-8")
+        for old, new in [("## Fix\n", ""), ("## Fix\n", "## Fix\n## Fix\n"),
+                         ("```json", "json"), (liber.FORMAT, "other"),
+                         ('"retests": []', '"retests": [1]')]:
+            file.write_text(good.replace(old, new), encoding="utf-8")
+            with self.subTest(new):
+                self.assert_refused("must have each|record", file, folder)
+
+
+class CommandLine(TempFolder):
+    def call(self, *arguments):
+        output, errors = io.StringIO(), io.StringIO()
+        with (contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors),
+              mock.patch.object(liber, "CONFESSIONS", self.confessions)):
+            code = main([str(argument) for argument in arguments])
+        return code, output.getvalue(), errors.getvalue()
+
+    def test_confess_and_absolve(self):
+        code, output, _ = self.call("confess", EXAMPLE)
+        self.assertEqual(0, code)
+        file = next(self.confessions.iterdir())
+        self.assertIn(str(file), output)
+        code, _, errors = self.call("absolve", file, self.retest("one"))
+        self.assertEqual(1, code)
+        self.assertIn("Problem:", errors)
+        text = file.read_text(encoding="utf-8")
+        file.write_text(text.replace("[TODO]", ""), encoding="utf-8")
+        code, output, _ = self.call("absolve", file, self.root / "one")
+        self.assertEqual((0, "Status: not seen again in 1 run\n"), (code, output))
+
+    def test_a_missing_file_is_a_problem_not_a_crash(self):
+        self.assertEqual(1, self.call("confess", self.root / "nowhere")[0])
+        self.assertEqual(1, self.call("absolve", self.root / "nowhere.md", EXAMPLE)[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

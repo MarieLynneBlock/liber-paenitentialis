@@ -1,0 +1,20 @@
+# Opened letters and confessions: they hold what an agent read, wrote and did wrong
+opened/
+confessions/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+
+# Local settings
+.claude/settings.local.json
+.claude/*.local.*
+CLAUDE.local.md
+.vscode/
+.idea/
+.DS_Store
