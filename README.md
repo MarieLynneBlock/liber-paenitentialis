@@ -1,6 +1,4 @@
-# Liber Paenitentialis
-
-*Forgiven, not forgotten.*
+# ![Liber Paenitentialis. Forgiven, not forgotten.](.github/assets/banner.svg)
 
 *Liber paenitentialis*, "book of penance": the medieval handbook that listed what
 people did wrong and what they had to do about it. Here an agent's failure is written
