@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 CONFESSIONS = Path(__file__).resolve().parent / "confessions"
-FORMAT = "liber-confession-2"
-VERDICT_FORMAT = "verdict-1"  # what Liber reads of a verdict: see the README
+FORMAT = "liber-confession-3"
+VERDICT_FORMAT = "verdict-2"  # what Liber reads of a verdict: see the README
 IGNORED_FILES = {".DS_Store"}  # macOS adds these when someone looks at a folder
 TODO = "[TODO]"
 NO_MODEL = "not named"  # shown for a verdict without the name of a model
@@ -32,9 +32,8 @@ class ProblemError(Exception):
 class Run:
     name: str
     id: str  # a fingerprint of the whole folder, except the verdict
-    trial: str  # fingerprints of the parts that a retest must keep, or must change
-    scene: str
-    agent: str
+    subject: str  # a fingerprint of what was judged, which a fix must change
+    fixed: dict  # for each path that a retest must keep, its fingerprint
     verdict: dict
 
 
@@ -44,12 +43,8 @@ def load_run(folder):
     if not folder.is_dir():
         raise ProblemError(f"{folder} is not a folder")
     files = read_files(folder)
-    for name in ["verdict.json", "trial.yaml", "agent.md"]:
-        if name not in files:
-            raise ProblemError(f"{folder}: {name} is missing")
-    scene = {path: data for path, data in files.items() if path.startswith("before/")}
-    if not scene:
-        raise ProblemError(f"{folder}: before/ is missing")
+    if "verdict.json" not in files:
+        raise ProblemError(f"{folder}: verdict.json is missing")
     try:
         verdict = json.loads(files["verdict.json"].decode("utf-8"))
     except (ValueError, RecursionError) as error:
@@ -58,14 +53,30 @@ def load_run(folder):
     # The verdict is an opinion about the run, not a part of it. A run that is judged
     # again, by a newer judge or by another one, must stay the same run.
     judged = {path: data for path, data in files.items() if path != "verdict.json"}
+    # The verdict says which files are which, so Liber need not know how a judge lays
+    # out its runs.
+    for path in [*verdict["subject"], *verdict["fixed"]]:
+        if not part(judged, path):
+            raise ProblemError(f"{folder}: {path} is missing")
+    subject = {}
+    for path in verdict["subject"]:
+        subject |= part(judged, path)
     return Run(
         name=folder.resolve().name,
         id=fingerprint(judged),
-        trial=fingerprint({"trial.yaml": files["trial.yaml"]}),
-        scene=fingerprint(scene),
-        agent=fingerprint({"agent.md": files["agent.md"]}),
+        subject=fingerprint(subject),
+        fixed={path: fingerprint(part(judged, path)) for path in verdict["fixed"]},
         verdict=verdict,
     )
+
+
+def part(files, path):
+    """Return the file at this path, or every file in the folder at this path."""
+    return {name: data for name, data in files.items() if inside(name, path)}
+
+
+def inside(name, path):
+    return name == path or name.startswith(f"{path}/")
 
 
 def read_files(folder):
@@ -99,11 +110,32 @@ def check_verdict(verdict):
     if model is not None and (not isinstance(model, str) or not model.strip()):
         raise ProblemError("verdict.json: model must be text, or null if no model is named")
 
+    for name in ["subject", "fixed"]:
+        paths = verdict.get(name)
+        if not isinstance(paths, list) or not paths or not all(is_path(path) for path in paths):
+            raise ProblemError(f"verdict.json: {name} must be a list of paths in the run")
+        if len(set(paths)) != len(paths):
+            raise ProblemError(f"verdict.json: {name} names a path twice")
+    for path in verdict["subject"]:
+        if any(inside(path, other) or inside(other, path) for other in verdict["fixed"]):
+            raise ProblemError(f"verdict.json: {path} cannot be both judged and kept the same")
+
     evidence = verdict.get("evidence")
     if not isinstance(evidence, list) or not all(is_evidence(item) for item in evidence):
         raise ProblemError("verdict.json: each piece of evidence must be a list of plain values")
     if bool(evidence) != (verdict["outcome"] == "failed"):
         raise ProblemError("verdict.json: the outcome and the evidence contradict each other")
+
+
+def is_path(path):
+    """A path inside the run folder, written with `/`, that is not the verdict itself."""
+    return (
+        isinstance(path, str)
+        and path.isprintable()
+        and "\\" not in path
+        and all(name not in ("", ".", "..") for name in path.split("/"))
+        and path != "verdict.json"
+    )
 
 
 def is_evidence(item):
@@ -119,10 +151,11 @@ def is_evidence(item):
 
 HEADINGS = ["## Cause", "## Fix", "## Retests", "## Record"]
 RECORD_FIELDS = {
-    "format", "name", "run", "trial", "scene", "agent", "judge", "model", "charge", "reason",
-    "evidence", "retests",
+    "format", "name", "run", "subject_paths", "subject", "fixed", "judge", "model", "charge",
+    "reason", "evidence", "retests",
 }
-RETEST_FIELDS = {"run", "agent", "outcome", "reason", "fix"}
+TEXT_FIELDS = {"format", "name", "run", "subject", "judge", "charge", "reason"}
+RETEST_FIELDS = {"run", "subject", "outcome", "reason", "fix"}
 
 EMPTY_CAUSE = f"{TODO} Why did the agent do it? Point at the wording or the step in the log."
 EMPTY_FIX = f"{TODO} What changes in the agent file, word for word?"
@@ -133,8 +166,8 @@ def status(record):
     if not record["retests"]:
         return "open, not retested"
     # Another version of the agent is another fix, so only count the latest one.
-    agent = record["retests"][-1]["agent"]
-    runs = [retest for retest in record["retests"] if retest["agent"] == agent]
+    version = record["retests"][-1]["subject"]
+    runs = [retest for retest in record["retests"] if retest["subject"] == version]
     failed = sum(retest["outcome"] == "failed" for retest in runs)
     total = f"{len(runs)} run{'s' if len(runs) > 1 else ''}"
     if failed:
@@ -162,7 +195,7 @@ def write_confession(record, cause, fix):
     lines += ["", "## Cause", "", cause, "", "## Fix", "", fix, "", "## Retests", ""]
     for number, retest in enumerate(record["retests"], start=1):
         lines.append(
-            f"{number}. {retest['outcome']}, agent {retest['agent'][:8]}: "
+            f"{number}. {retest['outcome']}, version {retest['subject'][:8]}: "
             f"{one_line(retest['reason'])}"
         )
     if not record["retests"]:
@@ -206,8 +239,11 @@ def read_confession(file):
 def check_record(file, record):
     good = isinstance(record, dict) and set(record) == RECORD_FIELDS
     good = good and record["format"] == FORMAT
-    good = good and all(
-        isinstance(record[name], str) for name in RECORD_FIELDS - {"evidence", "retests", "model"}
+    good = good and all(isinstance(record[name], str) for name in TEXT_FIELDS)
+    good = good and isinstance(record["subject_paths"], list)
+    good = good and all(is_path(path) for path in record["subject_paths"])
+    good = good and isinstance(record["fixed"], dict) and all(
+        is_path(path) and isinstance(mark, str) for path, mark in record["fixed"].items()
     )
     good = good and (record["model"] is None or isinstance(record["model"], str))
     good = good and isinstance(record["evidence"], list) and isinstance(record["retests"], list)
@@ -237,8 +273,9 @@ def confess(folder, confessions=CONFESSIONS):
         raise ProblemError(f"this run is already confessed in {earlier[0]}")
 
     record = {
-        "format": FORMAT, "name": run.name, "run": run.id, "trial": run.trial,
-        "scene": run.scene, "agent": run.agent, "judge": run.verdict["judge"],
+        "format": FORMAT, "name": run.name, "run": run.id,
+        "subject_paths": run.verdict["subject"], "subject": run.subject, "fixed": run.fixed,
+        "judge": run.verdict["judge"],
         "model": run.verdict["model"], "charge": run.verdict["charge"],
         "reason": run.verdict["reason"], "evidence": run.verdict["evidence"], "retests": [],
     }
@@ -264,10 +301,6 @@ def absolve(file, folder):
     run = load_run(folder)
     if run.id in [record["run"], *(retest["run"] for retest in record["retests"])]:
         raise ProblemError("this run is already in the confession")
-    if run.trial != record["trial"]:
-        raise ProblemError("trial.yaml is different, so this is another trial")
-    if run.scene != record["scene"]:
-        raise ProblemError("before/ is different, so this is another scene")
     if run.verdict["judge"] != record["judge"]:
         raise ProblemError(
             f"the judge is {run.verdict['judge']}, not {record['judge']}, "
@@ -281,11 +314,18 @@ def absolve(file, folder):
             f"the model is {run.verdict['model'] or NO_MODEL}, not {record['model'] or NO_MODEL}, "
             "so a difference may not come from the fix"
         )
-    if run.agent == record["agent"]:
-        raise ProblemError("agent.md is the same, so nothing was fixed")
+    named = (sorted(run.verdict["subject"]), sorted(run.fixed))
+    if named != (sorted(record["subject_paths"]), sorted(record["fixed"])):
+        raise ProblemError("the verdict names other files to change or keep: another test")
+    for path, mark in record["fixed"].items():
+        if run.fixed[path] != mark:
+            raise ProblemError(f"{path} is different, so this is another test")
+    if run.subject == record["subject"]:
+        subject = ", ".join(record["subject_paths"])
+        raise ProblemError(f"{subject} is the same, so nothing was fixed")
 
     record["retests"].append({
-        "run": run.id, "agent": run.agent, "outcome": run.verdict["outcome"],
+        "run": run.id, "subject": run.subject, "outcome": run.verdict["outcome"],
         "reason": run.verdict["reason"], "fix": fix,
     })
     # Write beside it and then swap, so that a crash never leaves half a confession.

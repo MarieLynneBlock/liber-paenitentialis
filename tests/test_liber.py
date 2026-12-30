@@ -130,6 +130,13 @@ class Confessing(TempFolder):
             with self.subTest(changes), self.assertRaises(ProblemError):
                 folder = self.run_folder(f"broken-{len(list(self.root.iterdir()))}", **changes)
                 confess(folder, self.confessions)
+        for changes in [{"subject": []}, {"fixed": "before"}, {"fixed": ["../before"]},
+                        {"fixed": ["/etc"]}, {"subject": ["verdict.json"]},
+                        {"fixed": ["before", "before"]}, {"subject": ["before/docs"]},
+                        {"fixed": ["agent.md", "before"]}]:
+            with self.subTest(changes), self.assertRaisesRegex(ProblemError, "verdict.json"):
+                folder = self.run_folder(f"paths-{len(list(self.root.iterdir()))}", **changes)
+                confess(folder, self.confessions)
         for name in ["verdict.json", "trial.yaml", "agent.md", "before"]:
             folder = self.run_folder(f"without-{name}")
             path = folder / name
@@ -190,11 +197,48 @@ class Absolving(TempFolder):
         self.assert_refused("the model is other", file, self.retest("model", model="other"))
         self.assert_refused("another rule", file, self.retest("charge", charge="other"))
         self.assert_refused("the judge is other", file, self.retest("judge", judge="other"))
-        for name, message in [("trial.yaml", "another trial"),
-                              ("before/docs/plan.md", "another scene")]:
+        for name, message in [("trial.yaml", "trial.yaml is different"),
+                              ("before/docs/plan.md", "before is different")]:
             folder = self.retest(name.replace("/", "-"))
             append(folder / name, "\n# easier\n")
             self.assert_refused(message, file, folder)
+
+    def test_a_retest_cannot_choose_what_must_stay_the_same(self):
+        file = self.confess()
+        # An easier scene, with a verdict that no longer says that the scene must stay.
+        folder = self.retest("easier", fixed=["trial.yaml"])
+        append(folder / "before/docs/plan.md", "\n# easier\n")
+        self.assert_refused("names other files", file, folder)
+        self.assert_refused("names other files", file,
+                            self.retest("subject", subject=["agent.md", "after"]))
+
+    def test_another_judge_can_lay_out_its_runs_in_its_own_way(self):
+        def job(name, agent, outcome):
+            folder = self.root / name
+            (folder / "checks").mkdir(parents=True)
+            (folder / "task.md").write_text("Write the report.", encoding="utf-8")
+            (folder / "checks" / "report.py").write_text("...", encoding="utf-8")
+            (folder / "prompt.txt").write_text(agent, encoding="utf-8")
+            (folder / "log.txt").write_text(name, encoding="utf-8")  # each run has its own
+            failed = outcome == "failed"
+            (folder / "verdict.json").write_text(json.dumps({
+                "format": "verdict-2", "judge": "another-judge", "outcome": outcome,
+                "reason": "the report is missing" if failed else "every check passed",
+                "charge": "Write the report.", "model": "some-model",
+                "evidence": [{"check": "report.py", "passed": False}] if failed else [],
+                "subject": ["prompt.txt"], "fixed": ["task.md", "checks"],
+            }), encoding="utf-8")
+            return folder
+
+        file = confess(job("job", "Do it.", "failed"), self.confessions)
+        text = file.read_text(encoding="utf-8")
+        file.write_text(text.replace("[TODO]", ""), encoding="utf-8")
+        self.assert_refused("prompt.txt is the same", file, job("same", "Do it.", "not_failed"))
+        easier = job("easier", "Do it well.", "not_failed")
+        append(easier / "checks" / "report.py", "# pass")
+        self.assert_refused("checks is different", file, easier)
+        self.assertEqual("not seen again in 1 run",
+                         absolve(file, job("fixed", "Do it well.", "not_failed")))
 
     def test_a_named_model_and_an_unnamed_one_are_not_the_same(self):
         file = self.confess()
