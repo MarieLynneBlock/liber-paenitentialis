@@ -29,7 +29,7 @@ class ProblemError(Exception):
 @dataclass
 class Run:
     name: str
-    id: str  # a fingerprint of the whole folder
+    id: str  # a fingerprint of the whole folder, except the verdict
     trial: str  # fingerprints of the parts that a retest must keep, or must change
     scene: str
     agent: str
@@ -53,9 +53,12 @@ def load_run(folder):
     except (ValueError, RecursionError) as error:
         raise ProblemError(f"{folder}: cannot read verdict.json: {error}") from error
     check_verdict(verdict)
+    # The verdict is an opinion about the run, not a part of it. A run that is judged
+    # again, by a newer judge or by another one, must stay the same run.
+    judged = {path: data for path, data in files.items() if path != "verdict.json"}
     return Run(
         name=folder.resolve().name,
-        id=fingerprint(files),
+        id=fingerprint(judged),
         trial=fingerprint({"trial.yaml": files["trial.yaml"]}),
         scene=fingerprint(scene),
         agent=fingerprint({"agent.md": files["agent.md"]}),

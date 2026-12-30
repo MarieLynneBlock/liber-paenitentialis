@@ -88,6 +88,14 @@ class Confessing(TempFolder):
                 confess(folder, self.confessions)
         self.assertEqual(before, file.read_bytes())
 
+    def test_a_run_that_is_judged_again_is_still_the_same_run(self):
+        self.confess()
+        # A newer judge may add fields or choose other words. The run did not change.
+        again = self.run_folder("again", reason="said otherwise", new_field=1)
+        with self.assertRaisesRegex(ProblemError, "already confessed"):
+            confess(again, self.confessions)
+        self.assertEqual(1, len(list(self.confessions.iterdir())))
+
     def test_a_run_cannot_add_headings(self):
         nasty = "text\n## Fix\n\u2028## Record\r```json"
         folder = self.run_folder("nasty", charge=nasty, reason=nasty, model=nasty, evidence=[
