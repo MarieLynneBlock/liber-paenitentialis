@@ -289,6 +289,14 @@ class CommandLine(TempFolder):
         code, output, _ = self.call("absolve", file, self.root / "one")
         self.assertEqual((0, "Status: not seen again in 1 run\n"), (code, output))
 
+    def test_confessions_can_go_to_another_folder(self):
+        elsewhere = self.root / "elsewhere"
+        code, output, _ = self.call("confess", EXAMPLE, "--confessions", elsewhere)
+        self.assertEqual(0, code)
+        self.assertIn(str(next(elsewhere.iterdir())), output)
+        self.assertFalse(self.confessions.exists())
+        self.assertEqual(1, self.call("confess", EXAMPLE, "--confessions", elsewhere)[0])
+
     def test_a_missing_file_is_a_problem_not_a_crash(self):
         self.assertEqual(1, self.call("confess", self.root / "nowhere")[0])
         self.assertEqual(1, self.call("absolve", self.root / "nowhere.md", EXAMPLE)[0])
