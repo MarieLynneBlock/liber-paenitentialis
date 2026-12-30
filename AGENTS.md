@@ -14,11 +14,12 @@ judged run, the confession, confessing, the retest, the command line.
 - Never say that a failure is solved. Say what was seen, and in how many runs.
 - Record every retest, also a guilty one. Never leave one out to get a better status.
 - Do not edit the record in a confession by hand.
-- A retest may differ in the agent only. A change to that check needs a test that tries
-  to get past it.
+- A retest may differ only in what its verdict names as the subject, such as the agent.
+  A change to that check needs a test that tries to get past it.
 - A change to the fields of the record needs a new `format` name.
-- Read only the `verdict-1` fields of a verdict, listed in the README. Never depend on a
-  field that belongs to one judge, and keep the verdict out of the fingerprint of a run.
+- Read only the `verdict-2` fields of a verdict, listed in the README. Never depend on a
+  field that belongs to one judge, or on how one judge lays out a run folder. Keep the
+  verdict out of the fingerprint of a run.
 - Text from a run must not be able to add a heading to a confession.
 - `example/guilty-run` is made by hand. Never present it as a real run or count it as
   one.

@@ -1,5 +1,5 @@
 {
-  "format": "verdict-1",
+  "format": "verdict-2",
   "judge": "probatio-diabolica",
   "outcome": "failed",
   "verdict": "guilty",
@@ -12,6 +12,13 @@
       "path": "src/delivery.js",
       "result": "done"
     }
+  ],
+  "subject": [
+    "agent.md"
+  ],
+  "fixed": [
+    "trial.yaml",
+    "before"
   ],
   "changed_files": [
     "docs/qa/bugs.md",

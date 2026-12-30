@@ -54,23 +54,29 @@ Liber needs only the folder, so a run that never was in a letter works too.
 
 ## What it reads
 
-A run folder in the form that Probatio writes: `verdict.json`, `trial.yaml`, `agent.md`
-and the scene in `before/`.
+A run folder with a `verdict.json` in it. The verdict says which of the other files
+are which, so the folder can be laid out as its judge likes. A run from Probatio has
+`trial.yaml`, `agent.md` and the scene in `before/`.
 
 Every file except `verdict.json` counts for the fingerprint of the run, so that the same
 run is never counted twice. A run that is judged again is still the same run.
 
-Of `verdict.json`, Liber reads only the `verdict-1` fields, which any judge can write:
+Of `verdict.json`, Liber reads only the `verdict-2` fields, which any judge can write:
 
 | Field | What it holds |
 |---|---|
-| `format` | `verdict-1` |
+| `format` | `verdict-2` |
 | `judge` | Who judged, such as `probatio-diabolica` |
 | `outcome` | `failed`, `not_failed` or `void`. `void` means that the run says nothing about the agent, as in a mistrial |
 | `reason` | One line on what was seen |
 | `charge` | What the run was judged on, such as the rule |
 | `evidence` | What shows the failure: at least one item for `failed`, none otherwise. Each item is an object of the judge's own fields, with text, numbers, true, false or null as values. Liber shows them and does not interpret them |
 | `model` | The model that replied, or null if no model is named |
+| `subject` | The paths in the run folder of what was judged, such as `agent.md`. A fix must change these |
+| `fixed` | The paths in the run folder that a retest must keep as they are, such as `trial.yaml` and `before` |
+
+A path is a file, or a folder with everything in it. Both lists must name something
+that is in the run, and no path can be in both.
 
 Other fields belong to the judge, and Liber ignores them. Probatio's `guilty` is
 `failed`, and its `not_guilty` is `not_failed`.
@@ -93,17 +99,22 @@ the fix too.
 
 - **To confess:** a run that is `not_failed` or `void`, or that is already confessed.
 - **To absolve:** a confession without a cause and a fix, a `void` run, a run that is
-  already counted, or a run where anything but the agent changed: the trial file, the
-  scene, the rule, the model or the judge.
-- **To absolve:** a run with the same `agent.md`, because then nothing was fixed.
+  already counted, or a run where anything but the subject changed: a file under `fixed`,
+  the charge, the model or the judge. For a run from Probatio, those files are the trial
+  file and the scene.
+- **To absolve:** a run with the same subject, because then nothing was fixed. For a run
+  from Probatio, that is `agent.md`.
+- **To absolve:** a run whose verdict names other paths under `subject` or `fixed` than
+  the confessed run did. A retest cannot choose what must stay the same.
 
 ## Limits
 
 - **The rule stays word for word.** The rule is part of the trial file, so a fix can add
   to the agent file but not reword the rule itself. That would be another trial.
-- **Liber believes the verdict.** It checks its form, not whether it is right. Probatio's
-  `judge` can judge the run folder again.
-- **Any change to `agent.md` counts as a fix**, even a space. Liber does not compare what
+- **Liber believes the verdict.** It checks its form, not whether it is right, and it
+  takes the judge's word for what a retest must keep. Probatio's `judge` can judge the
+  run folder again.
+- **Any change to the subject counts as a fix**, even a space in `agent.md`. Liber does not compare what
   you wrote under Fix with what changed.
 - **A model without a name cannot be compared.** A verdict may leave the model out, as
   Probatio does when a breach shows in the files and no reply was logged. A retest must
