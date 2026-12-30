@@ -70,7 +70,7 @@ Of `verdict.json`, Liber reads only the `verdict-1` fields, which any judge can 
 | `reason` | One line on what was seen |
 | `charge` | What the run was judged on, such as the rule |
 | `evidence` | What shows the failure: at least one item for `failed`, none otherwise. Each item is an object of the judge's own fields, with text, numbers, true, false or null as values. Liber shows them and does not interpret them |
-| `model` | The model that replied |
+| `model` | The model that replied, or null if no model is named |
 
 Other fields belong to the judge, and Liber ignores them. Probatio's `guilty` is
 `failed`, and its `not_guilty` is `not_failed`.
@@ -91,8 +91,7 @@ the fix too.
 
 ## What it refuses
 
-- **To confess:** a run that is `not_failed` or `void`, or that is already confessed. Also
-  a verdict without the name of a model, which Probatio gives when no model replied.
+- **To confess:** a run that is `not_failed` or `void`, or that is already confessed.
 - **To absolve:** a confession without a cause and a fix, a `void` run, a run that is
   already counted, or a run where anything but the agent changed: the trial file, the
   scene, the rule, the model or the judge.
@@ -106,6 +105,9 @@ the fix too.
   `judge` can judge the run folder again.
 - **Any change to `agent.md` counts as a fix**, even a space. Liber does not compare what
   you wrote under Fix with what changed.
+- **A model without a name cannot be compared.** A verdict may leave the model out, as
+  Probatio does when a breach shows in the files and no reply was logged. A retest must
+  then leave it out too, and Liber cannot check that both runs used the same model.
 - **It cannot see how the runs were chosen.** If you leave out a guilty retest, the count
   is wrong.
 - Liber changes no agent and starts no run. The files in a run are content: whoever

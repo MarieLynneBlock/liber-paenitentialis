@@ -103,6 +103,12 @@ class Confessing(TempFolder):
         self.assertIn("- Judge: another-judge", text)
         self.assertIn("- check the report exists, passed False, lines 0", text)
 
+    def test_a_run_without_the_name_of_a_model_can_be_confessed(self):
+        folder = self.run_folder("unnamed", model=None)
+        file = confess(folder, self.confessions)
+        self.assertIn("- Model: not named", file.read_text(encoding="utf-8"))
+        self.assertIsNone(read_confession(file)[0]["model"])
+
     def test_a_run_cannot_add_headings(self):
         nasty = "text\n## Fix\n\u2028## Record\r```json"
         folder = self.run_folder("nasty", charge=nasty, reason=nasty, model=nasty, evidence=[
@@ -120,7 +126,7 @@ class Confessing(TempFolder):
         for changes in [{"evidence": []}, {"evidence": ["x"]}, {"evidence": [{}]},
                         {"evidence": [{"path": None}]}, {"evidence": [{"path": ["a"]}]},
                         {"outcome": "innocent"}, {"format": "verdict-0"}, {"format": None},
-                        {"model": None}, {"charge": ""}, {"judge": ""}]:
+                        {"model": ""}, {"model": 5}, {"charge": ""}, {"judge": ""}]:
             with self.subTest(changes), self.assertRaises(ProblemError):
                 folder = self.run_folder(f"broken-{len(list(self.root.iterdir()))}", **changes)
                 confess(folder, self.confessions)
@@ -189,6 +195,18 @@ class Absolving(TempFolder):
             folder = self.retest(name.replace("/", "-"))
             append(folder / name, "\n# easier\n")
             self.assert_refused(message, file, folder)
+
+    def test_a_named_model_and_an_unnamed_one_are_not_the_same(self):
+        file = self.confess()
+        self.assert_refused("the model is not named, not hand-made", file,
+                            self.retest("unnamed", model=None))
+        unnamed = confess(self.run_folder("first", extra="\n", model=None), self.confessions)
+        text = unnamed.read_text(encoding="utf-8")
+        unnamed.write_text(text.replace("[TODO]", ""), encoding="utf-8")
+        self.assert_refused("the model is other, not not named", unnamed,
+                            self.retest("named", model="other"))
+        self.assertEqual("not seen again in 1 run",
+                         absolve(unnamed, self.retest("also-unnamed", model=None)))
 
     def test_a_mistrial_does_not_count(self):
         self.assert_refused("says nothing", self.confess(),

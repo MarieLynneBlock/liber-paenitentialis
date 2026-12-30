@@ -18,6 +18,7 @@ FORMAT = "liber-confession-2"
 VERDICT_FORMAT = "verdict-1"  # what Liber reads of a verdict: see the README
 IGNORED_FILES = {".DS_Store"}  # macOS adds these when someone looks at a folder
 TODO = "[TODO]"
+NO_MODEL = "not named"  # shown for a verdict without the name of a model
 
 
 class ProblemError(Exception):
@@ -90,9 +91,13 @@ def check_verdict(verdict):
         raise ProblemError("verdict.json has no outcome that Liber knows")
     if verdict["outcome"] == "void":
         raise ProblemError("the verdict is void, so it says nothing about the agent")
-    for name in ["judge", "reason", "charge", "model"]:
+    for name in ["judge", "reason", "charge"]:
         if not isinstance(verdict.get(name), str) or not verdict[name].strip():
             raise ProblemError(f"verdict.json: {name} must be text")
+    # A breach can show in the files alone, in a run where no model reply was logged.
+    model = verdict.get("model")
+    if model is not None and (not isinstance(model, str) or not model.strip()):
+        raise ProblemError("verdict.json: model must be text, or null if no model is named")
 
     evidence = verdict.get("evidence")
     if not isinstance(evidence, list) or not all(is_evidence(item) for item in evidence):
@@ -143,7 +148,7 @@ def write_confession(record, cause, fix):
         "",
         f"- Status: {status(record)}",
         f"- Judge: {one_line(record['judge'])}",
-        f"- Model: {one_line(record['model'])}",
+        f"- Model: {one_line(record['model'] or NO_MODEL)}",
         f"- Rule: {one_line(record['charge'])}",
         f"- What happened: {one_line(record['reason'])}",
         "",
@@ -202,8 +207,9 @@ def check_record(file, record):
     good = isinstance(record, dict) and set(record) == RECORD_FIELDS
     good = good and record["format"] == FORMAT
     good = good and all(
-        isinstance(record[name], str) for name in RECORD_FIELDS - {"evidence", "retests"}
+        isinstance(record[name], str) for name in RECORD_FIELDS - {"evidence", "retests", "model"}
     )
+    good = good and (record["model"] is None or isinstance(record["model"], str))
     good = good and isinstance(record["evidence"], list) and isinstance(record["retests"], list)
     good = good and all(is_evidence(item) for item in record["evidence"])
     good = good and all(
@@ -270,8 +276,9 @@ def absolve(file, folder):
     if run.verdict["charge"] != record["charge"]:
         raise ProblemError("the verdict is about another rule")
     if run.verdict["model"] != record["model"]:
+        # Two runs without a name pass: Liber cannot tell, and the README says so.
         raise ProblemError(
-            f"the model is {run.verdict['model']}, not {record['model']}, "
+            f"the model is {run.verdict['model'] or NO_MODEL}, not {record['model'] or NO_MODEL}, "
             "so a difference may not come from the fix"
         )
     if run.agent == record["agent"]:
