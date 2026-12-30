@@ -17,6 +17,8 @@ judged run, the confession, confessing, the retest, the command line.
 - A retest may differ in the agent only. A change to that check needs a test that tries
   to get past it.
 - A change to the fields of the record needs a new `format` name.
+- Read only the `verdict-1` fields of a verdict, listed in the README. Never depend on a
+  field that belongs to one judge, and keep the verdict out of the fingerprint of a run.
 - Text from a run must not be able to add a heading to a confession.
 - `example/guilty-run` is made by hand. Never present it as a real run or count it as
   one.
