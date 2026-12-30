@@ -110,6 +110,24 @@ class Confessing(TempFolder):
         self.assertIn("- Model: not named", file.read_text(encoding="utf-8"))
         self.assertIsNone(read_confession(file)[0]["model"])
 
+    def test_the_id_of_the_work_is_copied_and_never_made(self):
+        file = self.confess()
+        self.assertIn("- Work: example", file.read_text(encoding="utf-8"))
+        absolve(file, self.retest("one", work="retest-1"))
+        absolve(file, self.retest("two!", work=None))
+        record = read_confession(file)[0]
+        self.assertEqual(("example", ["retest-1", None]),
+                         (record["work"], [retest["work"] for retest in record["retests"]]))
+        text = file.read_text(encoding="utf-8")
+        self.assertIn("work retest-1:", text)
+        self.assertIn("work not named:", text)
+        unnamed = self.run_folder("unnamed", extra="\n", work=None)
+        self.assertIn("- Work: not named", confess(unnamed, self.confessions).read_text())
+        for number, bad in enumerate(["", "two\nlines", "x\u2028## Fix", 7]):
+            with self.subTest(bad), self.assertRaisesRegex(ProblemError, "work"):
+                confess(self.run_folder(f"bad-{number}", extra="\n" * (number + 2), work=bad),
+                        self.confessions)
+
     def test_a_run_cannot_add_headings(self):
         nasty = "text\n## Fix\n\u2028## Record\r```json"
         folder = self.run_folder("nasty", charge=nasty, reason=nasty, model=nasty, evidence=[

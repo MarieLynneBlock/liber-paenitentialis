@@ -117,6 +117,11 @@ Of `verdict.json`, Liber reads only the `verdict-2` fields, which any judge can 
 | `model` | The model that replied, or null if no model is named |
 | `subject` | The paths in the run folder of what was judged, such as `agent.md`. A fix must change these |
 | `fixed` | The paths in the run folder that a retest must keep as they are, such as `trial.yaml` and `before` |
+| `work` | Optional. The id that the loop gave this piece of work, or null |
+
+Liber copies `work` into the confession, for the confessed run and for every retest, so
+that a run can be found from its id. It never makes an id of its own. Its fingerprint of
+a run is something else: that tells whether two folders hold the same run.
 
 A path is a file, or a folder with everything in it. Both lists must name something
 that is in the run, and no path can be in both.

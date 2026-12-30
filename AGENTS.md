@@ -26,6 +26,7 @@ judged run, the confession, confessing, the retest, the command line.
 - Read only the `verdict-2` fields of a verdict, listed in the README. Never depend on a
   field that belongs to one judge, or on how one judge lays out a run folder. Keep the
   verdict out of the fingerprint of a run.
+- Never make an id for a run. `work` is copied from the verdict, as the loop made it.
 - Text from a run must not be able to add a heading to a confession.
 - `example/guilty-run` is made by hand. Never present it as a real run or count it as
   one.

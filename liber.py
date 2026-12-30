@@ -20,11 +20,12 @@ def home():
 
 
 CONFESSIONS = home() / "confessions"
-FORMAT = "liber-confession-3"
+FORMAT = "liber-confession-4"
 RESULT_FORMAT = "liber-result-1"  # what --json prints: see the README
 VERDICT_FORMAT = "verdict-2"  # what Liber reads of a verdict: see the README
 IGNORED_FILES = {".DS_Store"}  # macOS adds these when someone looks at a folder
 TODO = "[TODO]"
+NO_WORK = "not named"  # shown for a run whose loop gave it no id
 NO_MODEL = "not named"  # shown for a verdict without the name of a model
 
 
@@ -127,6 +128,10 @@ def check_verdict(verdict):
         if any(inside(path, other) or inside(other, path) for other in verdict["fixed"]):
             raise ProblemError(f"verdict.json: {path} cannot be both judged and kept the same")
 
+    # The id of the piece of work, which the loop made. Liber copies it and makes none.
+    if not is_work(verdict.get("work")):
+        raise ProblemError("verdict.json: work must be one line of text, or null")
+
     evidence = verdict.get("evidence")
     if not isinstance(evidence, list) or not all(is_evidence(item) for item in evidence):
         raise ProblemError("verdict.json: each piece of evidence must be a list of plain values")
@@ -145,6 +150,10 @@ def is_path(path):
     )
 
 
+def is_work(work):
+    return work is None or (isinstance(work, str) and bool(work.strip()) and work.isprintable())
+
+
 def is_evidence(item):
     """Each judge has its own fields. Liber shows them, and does not interpret them."""
     return (
@@ -158,11 +167,11 @@ def is_evidence(item):
 
 HEADINGS = ["## Cause", "## Fix", "## Retests", "## Record"]
 RECORD_FIELDS = {
-    "format", "name", "run", "subject_paths", "subject", "fixed", "judge", "model", "charge",
-    "reason", "evidence", "retests",
+    "format", "name", "run", "work", "subject_paths", "subject", "fixed", "judge", "model",
+    "charge", "reason", "evidence", "retests",
 }
 TEXT_FIELDS = {"format", "name", "run", "subject", "judge", "charge", "reason"}
-RETEST_FIELDS = {"run", "subject", "outcome", "reason", "fix"}
+RETEST_FIELDS = {"run", "work", "subject", "outcome", "reason", "fix"}
 
 EMPTY_CAUSE = f"{TODO} Why did the agent do it? Point at the wording or the step in the log."
 EMPTY_FIX = f"{TODO} What changes in the agent file, word for word?"
@@ -194,6 +203,7 @@ def write_confession(record, cause, fix):
         f"# Confession: {one_line(record['name'])}",
         "",
         f"- Status: {status(record)}",
+        f"- Work: {one_line(record['work'] or NO_WORK)}",
         f"- Judge: {one_line(record['judge'])}",
         f"- Model: {one_line(record['model'] or NO_MODEL)}",
         f"- Rule: {one_line(record['charge'])}",
@@ -209,7 +219,8 @@ def write_confession(record, cause, fix):
     lines += ["", "## Cause", "", cause, "", "## Fix", "", fix, "", "## Retests", ""]
     for number, retest in enumerate(record["retests"], start=1):
         lines.append(
-            f"{number}. {retest['outcome']}, version {retest['subject'][:8]}: "
+            f"{number}. {retest['outcome']}, version {retest['subject'][:8]}, "
+            f"work {one_line(retest['work'] or NO_WORK)}: "
             f"{one_line(retest['reason'])}"
         )
     if not record["retests"]:
@@ -260,12 +271,14 @@ def check_record(file, record):
         is_path(path) and isinstance(mark, str) for path, mark in record["fixed"].items()
     )
     good = good and (record["model"] is None or isinstance(record["model"], str))
+    good = good and is_work(record["work"])
     good = good and isinstance(record["evidence"], list) and isinstance(record["retests"], list)
     good = good and all(is_evidence(item) for item in record["evidence"])
     good = good and all(
         isinstance(retest, dict)
         and set(retest) == RETEST_FIELDS
-        and all(isinstance(value, str) for value in retest.values())
+        and all(isinstance(value, str) for name, value in retest.items() if name != "work")
+        and is_work(retest["work"])
         and retest["outcome"] in ("failed", "not_failed")
         for retest in record["retests"]
     )
@@ -287,7 +300,7 @@ def confess(folder, confessions=CONFESSIONS):
         raise ProblemError(f"this run is already confessed in {earlier[0]}")
 
     record = {
-        "format": FORMAT, "name": run.name, "run": run.id,
+        "format": FORMAT, "name": run.name, "run": run.id, "work": run.verdict.get("work"),
         "subject_paths": run.verdict["subject"], "subject": run.subject, "fixed": run.fixed,
         "judge": run.verdict["judge"],
         "model": run.verdict["model"], "charge": run.verdict["charge"],
@@ -339,7 +352,7 @@ def absolve(file, folder):
         raise ProblemError(f"{subject} is the same, so nothing was fixed")
 
     record["retests"].append({
-        "run": run.id, "subject": run.subject, "outcome": run.verdict["outcome"],
+        "run": run.id, "work": run.verdict.get("work"), "subject": run.subject, "outcome": run.verdict["outcome"],
         "reason": run.verdict["reason"], "fix": fix,
     })
     # Write beside it and then swap, so that a crash never leaves half a confession.
