@@ -19,8 +19,9 @@ Confess the example:
 uv run liber.py confess example/guilty-run
 ```
 
-This makes one Markdown file in `confessions/`, named after the run folder and the
-start of its fingerprint. `--confessions` names another folder, which is also the only
+This makes one Markdown file in [the folder for confessions](#where-it-keeps-things),
+named after the run folder and the start of its fingerprint, and prints where it is.
+`--confessions` names another folder, which is also the only
 place where Liber looks for an earlier confession of the same run. Then:
 
 1. Replace the two `[TODO]` texts in it, under **Cause** and **Fix**.
@@ -28,7 +29,7 @@ place where Liber looks for an earlier confession of the same run. Then:
 3. Add the retest:
 
 ```sh
-uv run liber.py absolve confessions/<confession>.md <retest-run>
+uv run liber.py absolve <confession>.md <retest-run>
 ```
 
 | Exit code | Meaning |
@@ -72,10 +73,27 @@ Clavis, from its own folder, and confess what comes out:
 
 ```sh
 uv run clavis.py open letters/<letter>.letter.json \
-  --as liber-paenitentialis --into ../liber-paenitentialis/opened/<run>
+  --as liber-paenitentialis --into ~/.bibliotheca/liber/opened/<run>
 ```
 
 Liber needs only the folder, so a run that never was in a letter works too.
+
+## Where it keeps things
+
+Outside this repository, in `~/.bibliotheca/liber`, so that a new clone or a cleaned
+checkout loses nothing:
+
+| Folder | What |
+|---|---|
+| `confessions/` | Every confession, with its retests |
+| `opened/` | The runs that came out of letters, if you open them there |
+
+Set `LIBER_HOME` to use another folder. Nothing there is in git. To have it on another
+computer too, keep `~/.bibliotheca` in a private repository or in a folder that is synced:
+it holds what agents read and wrote, so it does not belong in a public place.
+
+A confession is the only record of a failure and its fix. Losing the folder loses the
+count.
 
 ## What it reads
 

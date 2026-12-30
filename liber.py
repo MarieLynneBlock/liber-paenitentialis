@@ -13,7 +13,13 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-CONFESSIONS = Path(__file__).resolve().parent / "confessions"
+
+def home():
+    """Where the confessions are kept: outside this repository, so that a new clone loses none."""
+    return Path(os.environ.get("LIBER_HOME", Path.home() / ".bibliotheca" / "liber")).expanduser()
+
+
+CONFESSIONS = home() / "confessions"
 FORMAT = "liber-confession-3"
 RESULT_FORMAT = "liber-result-1"  # what --json prints: see the README
 VERDICT_FORMAT = "verdict-2"  # what Liber reads of a verdict: see the README
@@ -352,7 +358,7 @@ def main(arguments=None):
     command = commands.add_parser("confess", help="write a confession for a run that failed")
     command.add_argument("run", type=Path, help="the run folder, with its verdict.json")
     command.add_argument(
-        "--confessions", type=Path, help="the folder to write it in (default: confessions/)"
+        "--confessions", type=Path, help="the folder to write it in (default: in the home folder)"
     )
     command = commands.add_parser("absolve", help="add a retest of the changed agent")
     command.add_argument("confession", type=Path, help="the confession")
