@@ -20,7 +20,8 @@ uv run liber.py confess example/guilty-run
 ```
 
 This makes one Markdown file in `confessions/`, named after the run folder and the
-start of its fingerprint. Then:
+start of its fingerprint. `--confessions` names another folder, which is also the only
+place where Liber looks for an earlier confession of the same run. Then:
 
 1. Replace the two `[TODO]` texts in it, under **Cause** and **Fix**.
 2. Change the agent file in the trial yourself, and run that trial again with Probatio.
