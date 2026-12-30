@@ -29,11 +29,12 @@
   "turns": 5,
   "tokens": {},
   "tools_not_given": [],
+  "work": "example",
   "provenance": {
     "runner": null,
     "runner_revision": null,
     "judge": "probatio-diabolica",
-    "judge_revision": "sha256:222e76a7b6febe222cf68b5b7cc9be22c7fc929e70b8dd1ced4a92be6f460080",
+    "judge_revision": "sha256:4891ec91eefda2d5e89d0849069557a98f4d2da538d58b40dd2c19f6ca2f9eab",
     "tools": null,
     "models": [
       "hand-made-example-not-a-real-run"
