@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -332,6 +333,19 @@ class CommandLine(TempFolder):
         code, output, _ = self.call("absolve", file, self.retest("three", outcome="failed"))
         self.assertEqual((1, "Status: the fix did not hold, seen again in 2 of 3 runs\n"),
                          (code, output))
+
+
+class HomeFolder(unittest.TestCase):
+    def test_what_is_produced_is_kept_outside_the_repository(self):
+        book = Path(liber.__file__).resolve().parent
+        with mock.patch.dict(os.environ):
+            os.environ.pop("LIBER_HOME", None)
+            usual = liber.home()
+            os.environ["LIBER_HOME"] = "~/elsewhere"
+            other = liber.home()
+        self.assertEqual(Path.home() / ".bibliotheca" / "liber", usual)
+        self.assertEqual(Path.home() / "elsewhere", other)
+        self.assertFalse(usual.resolve().is_relative_to(book), "a new clone would lose it")
 
 
 if __name__ == "__main__":
