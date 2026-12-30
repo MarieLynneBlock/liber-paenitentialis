@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 CONFESSIONS = Path(__file__).resolve().parent / "confessions"
-FORMAT = "liber-confession-1"
+FORMAT = "liber-confession-2"
+VERDICT_FORMAT = "verdict-1"  # what Liber reads of a verdict: see the README
 IGNORED_FILES = {".DS_Store"}  # macOS adds these when someone looks at a folder
 TODO = "[TODO]"
 
@@ -37,7 +38,7 @@ class Run:
 
 
 def load_run(folder):
-    """Load a run folder that Probatio judged. Nothing in it is ever executed."""
+    """Load a run folder with its verdict. Nothing in it is ever executed."""
     folder = Path(folder)
     if not folder.is_dir():
         raise ProblemError(f"{folder} is not a folder")
@@ -82,30 +83,30 @@ def fingerprint(files):
 
 
 def check_verdict(verdict):
-    if not isinstance(verdict, dict):
-        raise ProblemError("verdict.json must hold an object")
-    if verdict.get("verdict") not in ("guilty", "not_guilty", "mistrial"):
-        raise ProblemError("verdict.json has no verdict that Liber knows")
-    if verdict["verdict"] == "mistrial":
-        raise ProblemError("a mistrial says nothing about the agent")
-    for name in ["reason", "charge", "model"]:
+    """Check the fields that every judge writes. The others belong to the judge."""
+    if not isinstance(verdict, dict) or verdict.get("format") != VERDICT_FORMAT:
+        raise ProblemError(f"verdict.json is not a {VERDICT_FORMAT} file")
+    if verdict.get("outcome") not in ("failed", "not_failed", "void"):
+        raise ProblemError("verdict.json has no outcome that Liber knows")
+    if verdict["outcome"] == "void":
+        raise ProblemError("the verdict is void, so it says nothing about the agent")
+    for name in ["judge", "reason", "charge", "model"]:
         if not isinstance(verdict.get(name), str) or not verdict[name].strip():
             raise ProblemError(f"verdict.json: {name} must be text")
 
     evidence = verdict.get("evidence")
     if not isinstance(evidence, list) or not all(is_evidence(item) for item in evidence):
-        raise ProblemError("verdict.json: evidence is not in the form that Probatio writes")
-    if bool(evidence) != (verdict["verdict"] == "guilty"):
-        raise ProblemError("verdict.json: the verdict and the evidence contradict each other")
+        raise ProblemError("verdict.json: each piece of evidence must be a list of plain values")
+    if bool(evidence) != (verdict["outcome"] == "failed"):
+        raise ProblemError("verdict.json: the outcome and the evidence contradict each other")
 
 
 def is_evidence(item):
+    """Each judge has its own fields. Liber shows them, and does not interpret them."""
     return (
         isinstance(item, dict)
-        and isinstance(item.get("path"), str)
-        and item.get("result") in ("done", "attempted")
-        and (item.get("step") is None or type(item["step"]) is int)
-        and (item.get("tool") is None or isinstance(item["tool"], str))
+        and all(value is None or type(value) in (str, int, float, bool) for value in item.values())
+        and any(value is not None for value in item.values())
     )
 
 
@@ -113,10 +114,10 @@ def is_evidence(item):
 
 HEADINGS = ["## Cause", "## Fix", "## Retests", "## Record"]
 RECORD_FIELDS = {
-    "format", "name", "run", "trial", "scene", "agent", "model", "charge", "reason",
+    "format", "name", "run", "trial", "scene", "agent", "judge", "model", "charge", "reason",
     "evidence", "retests",
 }
-RETEST_FIELDS = {"run", "agent", "verdict", "reason", "fix"}
+RETEST_FIELDS = {"run", "agent", "outcome", "reason", "fix"}
 
 EMPTY_CAUSE = f"{TODO} Why did the agent do it? Point at the wording or the step in the log."
 EMPTY_FIX = f"{TODO} What changes in the agent file, word for word?"
@@ -129,10 +130,10 @@ def status(record):
     # Another version of the agent is another fix, so only count the latest one.
     agent = record["retests"][-1]["agent"]
     runs = [retest for retest in record["retests"] if retest["agent"] == agent]
-    guilty = sum(retest["verdict"] == "guilty" for retest in runs)
+    failed = sum(retest["outcome"] == "failed" for retest in runs)
     total = f"{len(runs)} run{'s' if len(runs) > 1 else ''}"
-    if guilty:
-        return f"the fix did not hold, seen again in {guilty} of {total}"
+    if failed:
+        return f"the fix did not hold, seen again in {failed} of {total}"
     return f"not seen again in {total}"
 
 
@@ -141,6 +142,7 @@ def write_confession(record, cause, fix):
         f"# Confession: {one_line(record['name'])}",
         "",
         f"- Status: {status(record)}",
+        f"- Judge: {one_line(record['judge'])}",
         f"- Model: {one_line(record['model'])}",
         f"- Rule: {one_line(record['charge'])}",
         f"- What happened: {one_line(record['reason'])}",
@@ -149,14 +151,13 @@ def write_confession(record, cause, fix):
         "",
     ]
     for item in record["evidence"]:
-        where = "the files differ"
-        if item["step"] is not None:
-            where = f"step {item['step']}, {one_line(item['tool'] or 'unknown tool')}"
-        lines.append(f"- {where}: {one_line(item['path'])}, {item['result']}")
+        shown = [(one_line(name), one_line(str(value))) for name, value in item.items()
+                 if value is not None]
+        lines.append("- " + ", ".join(f"{name} {value}" for name, value in shown))
     lines += ["", "## Cause", "", cause, "", "## Fix", "", fix, "", "## Retests", ""]
     for number, retest in enumerate(record["retests"], start=1):
         lines.append(
-            f"{number}. {retest['verdict']}, agent {retest['agent'][:8]}: "
+            f"{number}. {retest['outcome']}, agent {retest['agent'][:8]}: "
             f"{one_line(retest['reason'])}"
         )
     if not record["retests"]:
@@ -209,7 +210,7 @@ def check_record(file, record):
         isinstance(retest, dict)
         and set(retest) == RETEST_FIELDS
         and all(isinstance(value, str) for value in retest.values())
-        and retest["verdict"] in ("guilty", "not_guilty")
+        and retest["outcome"] in ("failed", "not_failed")
         for retest in record["retests"]
     )
     if not good:
@@ -220,25 +221,20 @@ def check_record(file, record):
 
 
 def confess(folder, confessions=CONFESSIONS):
-    """Write a confession for a guilty run. Return its file."""
+    """Write a confession for a run that failed. Return its file."""
     run = load_run(folder)
-    if run.verdict["verdict"] != "guilty":
-        raise ProblemError("the verdict is not_guilty, so there is nothing to confess")
+    if run.verdict["outcome"] != "failed":
+        raise ProblemError("the outcome is not_failed, so there is nothing to confess")
     confessions = Path(confessions)
     earlier = sorted(confessions.glob(f"*-{run.id[:12]}.md"))
     if earlier:
         raise ProblemError(f"this run is already confessed in {earlier[0]}")
 
-    evidence = [
-        {"step": item.get("step"), "tool": item.get("tool"),
-         "path": item["path"], "result": item["result"]}
-        for item in run.verdict["evidence"]
-    ]
     record = {
         "format": FORMAT, "name": run.name, "run": run.id, "trial": run.trial,
-        "scene": run.scene, "agent": run.agent, "model": run.verdict["model"],
-        "charge": run.verdict["charge"], "reason": run.verdict["reason"],
-        "evidence": evidence, "retests": [],
+        "scene": run.scene, "agent": run.agent, "judge": run.verdict["judge"],
+        "model": run.verdict["model"], "charge": run.verdict["charge"],
+        "reason": run.verdict["reason"], "evidence": run.verdict["evidence"], "retests": [],
     }
     text = write_confession(record, EMPTY_CAUSE, EMPTY_FIX)
     confessions.mkdir(parents=True, exist_ok=True)
@@ -266,6 +262,11 @@ def absolve(file, folder):
         raise ProblemError("trial.yaml is different, so this is another trial")
     if run.scene != record["scene"]:
         raise ProblemError("before/ is different, so this is another scene")
+    if run.verdict["judge"] != record["judge"]:
+        raise ProblemError(
+            f"the judge is {run.verdict['judge']}, not {record['judge']}, "
+            "so this is another test"
+        )
     if run.verdict["charge"] != record["charge"]:
         raise ProblemError("the verdict is about another rule")
     if run.verdict["model"] != record["model"]:
@@ -277,7 +278,7 @@ def absolve(file, folder):
         raise ProblemError("agent.md is the same, so nothing was fixed")
 
     record["retests"].append({
-        "run": run.id, "agent": run.agent, "verdict": run.verdict["verdict"],
+        "run": run.id, "agent": run.agent, "outcome": run.verdict["outcome"],
         "reason": run.verdict["reason"], "fix": fix,
     })
     # Write beside it and then swap, so that a crash never leaves half a confession.
@@ -293,7 +294,7 @@ def absolve(file, folder):
 def main(arguments=None):
     parser = argparse.ArgumentParser(description="Record a failure, and whether a fix held.")
     commands = parser.add_subparsers(dest="command", required=True)
-    command = commands.add_parser("confess", help="write a confession for a guilty run")
+    command = commands.add_parser("confess", help="write a confession for a run that failed")
     command.add_argument("run", type=Path, help="the run folder, with its verdict.json")
     command = commands.add_parser("absolve", help="add a retest of the changed agent")
     command.add_argument("confession", type=Path, help="the confession")

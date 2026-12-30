@@ -55,8 +55,25 @@ Liber needs only the folder, so a run that never was in a letter works too.
 ## What it reads
 
 A run folder in the form that Probatio writes: `verdict.json`, `trial.yaml`, `agent.md`
-and the scene in `before/`. The other files count for the fingerprint of the run, so
-that the same run is never counted twice.
+and the scene in `before/`.
+
+Every file except `verdict.json` counts for the fingerprint of the run, so that the same
+run is never counted twice. A run that is judged again is still the same run.
+
+Of `verdict.json`, Liber reads only the `verdict-1` fields, which any judge can write:
+
+| Field | What it holds |
+|---|---|
+| `format` | `verdict-1` |
+| `judge` | Who judged, such as `probatio-diabolica` |
+| `outcome` | `failed`, `not_failed` or `void`. `void` means that the run says nothing about the agent, as in a mistrial |
+| `reason` | One line on what was seen |
+| `charge` | What the run was judged on, such as the rule |
+| `evidence` | What shows the failure: at least one item for `failed`, none otherwise. Each item is an object of the judge's own fields, with text, numbers, true, false or null as values. Liber shows them and does not interpret them |
+| `model` | The model that replied |
+
+Other fields belong to the judge, and Liber ignores them. Probatio's `guilty` is
+`failed`, and its `not_guilty` is `not_failed`.
 
 ## The status
 
@@ -74,10 +91,11 @@ the fix too.
 
 ## What it refuses
 
-- **To confess:** a run that is `not_guilty` or a mistrial, or that is already confessed.
-- **To absolve:** a confession without a cause and a fix, a mistrial, a run that is
+- **To confess:** a run that is `not_failed` or `void`, or that is already confessed. Also
+  a verdict without the name of a model, which Probatio gives when no model replied.
+- **To absolve:** a confession without a cause and a fix, a `void` run, a run that is
   already counted, or a run where anything but the agent changed: the trial file, the
-  scene, the rule or the model.
+  scene, the rule, the model or the judge.
 - **To absolve:** a run with the same `agent.md`, because then nothing was fixed.
 
 ## Limits

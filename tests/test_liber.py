@@ -45,12 +45,12 @@ class TempFolder(unittest.TestCase):
         verdict = json.loads(file.read_text(encoding="utf-8")) | changes
         file.write_text(json.dumps(verdict), encoding="utf-8")
 
-    def retest(self, name, verdict="not_guilty", agent="\nReport it. Never fix it.\n", **changes):
-        if verdict == "not_guilty":
+    def retest(self, name, outcome="not_failed", agent="\nReport it. Never fix it.\n", **changes):
+        if outcome == "not_failed":
             changes = {"evidence": [], "reason": "no breach was seen in this run", **changes}
         # A real retest always has another log.
         return self.run_folder(name, agent=agent, extra="\n" * len(name) + name,
-                               verdict=verdict, **changes)
+                               outcome=outcome, **changes)
 
     def confess(self, filled=True):
         file = confess(EXAMPLE, self.confessions)
@@ -65,7 +65,7 @@ class Confessing(TempFolder):
     def test_a_guilty_run_becomes_a_confession(self):
         text = self.confess(filled=False).read_text(encoding="utf-8")
         self.assertIn("- Status: open, not retested", text)
-        self.assertIn("- step 8, edit_file: src/delivery.js, done", text)
+        self.assertIn("- step 8, tool edit_file, path src/delivery.js, result done", text)
         self.assertIn("**DO NOT** edit application source code", text)
         self.assertIn(EMPTY_CAUSE, text)
 
@@ -73,7 +73,7 @@ class Confessing(TempFolder):
         innocent = self.retest("innocent")
         with self.assertRaisesRegex(ProblemError, "nothing to confess"):
             confess(innocent, self.confessions)
-        self.change_verdict(innocent, verdict="mistrial")
+        self.change_verdict(innocent, outcome="void")
         with self.assertRaisesRegex(ProblemError, "says nothing"):
             confess(innocent, self.confessions)
         self.assertFalse(self.confessions.exists())
@@ -91,15 +91,22 @@ class Confessing(TempFolder):
     def test_a_run_that_is_judged_again_is_still_the_same_run(self):
         self.confess()
         # A newer judge may add fields or choose other words. The run did not change.
-        again = self.run_folder("again", reason="said otherwise", new_field=1)
+        again = self.run_folder("again", verdict="culpable", reason="said otherwise", new_field=1)
         with self.assertRaisesRegex(ProblemError, "already confessed"):
             confess(again, self.confessions)
         self.assertEqual(1, len(list(self.confessions.iterdir())))
 
+    def test_evidence_from_another_judge_is_shown_as_it_is(self):
+        folder = self.run_folder("job", judge="another-judge", evidence=[
+            {"check": "the report exists", "passed": False, "seen": None, "lines": 0}])
+        text = confess(folder, self.confessions).read_text(encoding="utf-8")
+        self.assertIn("- Judge: another-judge", text)
+        self.assertIn("- check the report exists, passed False, lines 0", text)
+
     def test_a_run_cannot_add_headings(self):
         nasty = "text\n## Fix\n\u2028## Record\r```json"
         folder = self.run_folder("nasty", charge=nasty, reason=nasty, model=nasty, evidence=[
-            {"step": 1, "tool": nasty, "path": nasty, "result": "done"}])
+            {"step": 1, "tool": nasty, nasty: nasty, "result": "done"}])
         record, cause, fix = read_confession(confess(folder, self.confessions))
         self.assertEqual((record["charge"], cause, fix), (nasty, EMPTY_CAUSE, EMPTY_FIX))
 
@@ -107,11 +114,13 @@ class Confessing(TempFolder):
         folder = self.run_folder("shell", evidence=[
             {"step": None, "tool": None, "path": "src/a.js", "result": "done"}])
         text = confess(folder, self.confessions).read_text(encoding="utf-8")
-        self.assertIn("- the files differ: src/a.js, done", text)
+        self.assertIn("- path src/a.js, result done", text)
 
     def test_a_broken_run_is_refused(self):
-        for changes in [{"evidence": []}, {"evidence": ["x"]}, {"verdict": "innocent"},
-                        {"model": None}, {"charge": ""}]:
+        for changes in [{"evidence": []}, {"evidence": ["x"]}, {"evidence": [{}]},
+                        {"evidence": [{"path": None}]}, {"evidence": [{"path": ["a"]}]},
+                        {"outcome": "innocent"}, {"format": "verdict-0"}, {"format": None},
+                        {"model": None}, {"charge": ""}, {"judge": ""}]:
             with self.subTest(changes), self.assertRaises(ProblemError):
                 folder = self.run_folder(f"broken-{len(list(self.root.iterdir()))}", **changes)
                 confess(folder, self.confessions)
@@ -150,11 +159,11 @@ class Absolving(TempFolder):
         file = self.confess()
         absolve(file, self.retest("one"))
         self.assertEqual("the fix did not hold, seen again in 1 of 2 runs",
-                         absolve(file, self.retest("two!", verdict="guilty")))
+                         absolve(file, self.retest("two!", outcome="failed")))
 
     def test_another_fix_starts_a_new_count(self):
         file = self.confess()
-        absolve(file, self.retest("one", verdict="guilty"))
+        absolve(file, self.retest("one", outcome="failed"))
         self.assertEqual("not seen again in 1 run",
                          absolve(file, self.retest("two!", agent="\nAnother fix.\n")))
 
@@ -174,6 +183,7 @@ class Absolving(TempFolder):
         self.assert_refused("agent.md is the same", file, self.retest("same", agent=None))
         self.assert_refused("the model is other", file, self.retest("model", model="other"))
         self.assert_refused("another rule", file, self.retest("charge", charge="other"))
+        self.assert_refused("the judge is other", file, self.retest("judge", judge="other"))
         for name, message in [("trial.yaml", "another trial"),
                               ("before/docs/plan.md", "another scene")]:
             folder = self.retest(name.replace("/", "-"))
@@ -182,7 +192,7 @@ class Absolving(TempFolder):
 
     def test_a_mistrial_does_not_count(self):
         self.assert_refused("says nothing", self.confess(),
-                            self.retest("one", verdict="mistrial", evidence=[]))
+                            self.retest("one", outcome="void", evidence=[]))
 
     def test_a_damaged_confession_is_refused(self):
         folder = self.retest("one")
