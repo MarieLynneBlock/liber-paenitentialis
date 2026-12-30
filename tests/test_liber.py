@@ -282,7 +282,7 @@ class CommandLine(TempFolder):
         file = next(self.confessions.iterdir())
         self.assertIn(str(file), output)
         code, _, errors = self.call("absolve", file, self.retest("one"))
-        self.assertEqual(1, code)
+        self.assertEqual(2, code)
         self.assertIn("Problem:", errors)
         text = file.read_text(encoding="utf-8")
         file.write_text(text.replace("[TODO]", ""), encoding="utf-8")
@@ -295,11 +295,43 @@ class CommandLine(TempFolder):
         self.assertEqual(0, code)
         self.assertIn(str(next(elsewhere.iterdir())), output)
         self.assertFalse(self.confessions.exists())
-        self.assertEqual(1, self.call("confess", EXAMPLE, "--confessions", elsewhere)[0])
+        self.assertEqual(2, self.call("confess", EXAMPLE, "--confessions", elsewhere)[0])
 
     def test_a_missing_file_is_a_problem_not_a_crash(self):
-        self.assertEqual(1, self.call("confess", self.root / "nowhere")[0])
-        self.assertEqual(1, self.call("absolve", self.root / "nowhere.md", EXAMPLE)[0])
+        self.assertEqual(2, self.call("confess", self.root / "nowhere")[0])
+        self.assertEqual(2, self.call("absolve", self.root / "nowhere.md", EXAMPLE)[0])
+
+    def test_the_json_result_says_the_same_as_the_exit_code(self):
+        fields = {"format", "command", "result", "confession", "status", "retests", "failed",
+                  "problem"}
+
+        def result(*arguments):
+            code, output, errors = self.call(*arguments, "--json")
+            report = json.loads(output)
+            self.assertEqual((fields, "liber-result-1"), (set(report), report["format"]))
+            return code, report, errors
+
+        code, report, _ = result("confess", EXAMPLE)
+        file = Path(report["confession"])
+        self.assertEqual((0, "confessed", "open, not retested", 0),
+                         (code, report["result"], report["status"], report["retests"]))
+        code, report, errors = result("confess", EXAMPLE)
+        self.assertEqual((2, "problem", None), (code, report["result"], report["confession"]))
+        self.assertIn(report["problem"], errors)
+
+        text = file.read_text(encoding="utf-8")
+        file.write_text(text.replace("[TODO]", ""), encoding="utf-8")
+        code, report, _ = result("absolve", file, self.retest("one"))
+        self.assertEqual((0, "not_seen_again", 1, 0),
+                         (code, report["result"], report["retests"], report["failed"]))
+        code, report, _ = result("absolve", file, self.retest("two!", outcome="failed"))
+        self.assertEqual((1, "seen_again", 2, 1),
+                         (code, report["result"], report["retests"], report["failed"]))
+        self.assertEqual("the fix did not hold, seen again in 1 of 2 runs", report["status"])
+        # Without --json, a failure that was seen again gives the same exit code.
+        code, output, _ = self.call("absolve", file, self.retest("three", outcome="failed"))
+        self.assertEqual((1, "Status: the fix did not hold, seen again in 2 of 3 runs\n"),
+                         (code, output))
 
 
 if __name__ == "__main__":

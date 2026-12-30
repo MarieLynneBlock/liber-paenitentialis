@@ -17,6 +17,9 @@ judged run, the confession, confessing, the retest, the command line.
 - A retest may differ only in what its verdict names as the subject, such as the agent.
   A change to that check needs a test that tries to get past it.
 - A change to the fields of the record needs a new `format` name.
+- Exit codes: 0 when done, 1 when a retest showed the failure again, 2 when refused or
+  not possible. The JSON result says the same, and a change to its fields needs a new
+  `format` name.
 - Read only the `verdict-2` fields of a verdict, listed in the README. Never depend on a
   field that belongs to one judge, or on how one judge lays out a run folder. Keep the
   verdict out of the fingerprint of a run.

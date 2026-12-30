@@ -31,8 +31,32 @@ place where Liber looks for an earlier confession of the same run. Then:
 uv run liber.py absolve confessions/<confession>.md <retest-run>
 ```
 
-Both commands exit with 0 when they wrote something and with 1 for a problem. A
-retest that is `guilty` again is recorded too: that is a result, not a problem.
+| Exit code | Meaning |
+|---|---|
+| 0 | It wrote the confession, or it recorded a retest in which the failure was not seen |
+| 1 | It recorded a retest of the latest fix in which the failure was seen again |
+| 2 | It was refused, or it could not be done. Nothing was written |
+
+A retest that is `guilty` again is recorded too: that is a result, not a problem.
+
+Add `--json` to either command for a result that another tool can read. Every field is
+always there, and null where it does not apply:
+
+```json
+{
+  "format": "liber-result-1",
+  "command": "absolve",
+  "result": "not_seen_again",
+  "confession": "confessions/guilty-run-e3e6a5f8a209.md",
+  "status": "not seen again in 2 runs",
+  "retests": 2,
+  "failed": 0,
+  "problem": null
+}
+```
+
+`result` is `confessed`, `not_seen_again`, `seen_again` or `problem`. `retests` and
+`failed` count the retests of the latest fix only, as the status does.
 
 The tests:
 
