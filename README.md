@@ -4,9 +4,12 @@
 people did wrong and what they had to do about it. Here an agent's failure is written
 down, someone finds the cause and changes the agent, and the same trial is run again.
 
-Liber starts where [Probatio Diabolica](https://github.com/MarieLynneBlock/probatio-diabolica)
-stops: with a run that was judged `guilty`. It writes the confession, checks that a
-retest is fair, and keeps count. You, or an agent you ask, write the cause and the fix.
+Liber starts where a judge stops: with a run that failed. That is a run that
+[Probatio Diabolica](https://github.com/MarieLynneBlock/probatio-diabolica) judged
+`guilty`, because the agent broke a rule, or one that
+[Lapis Lydius](https://github.com/MarieLynneBlock/lapis-lydius) judged `failed`, because
+the job was not done. Liber writes the confession, checks that a retest is fair, and
+keeps count. You, or an agent you ask, write the cause and the fix.
 No model is involved in Liber itself.
 
 ## Run it
@@ -25,7 +28,8 @@ named after the run folder and the start of its fingerprint, and prints where it
 place where Liber looks for an earlier confession of the same run. Then:
 
 1. Replace the two `[TODO]` texts in it, under **Cause** and **Fix**.
-2. Change the agent file in the trial yourself, and run that trial again with Probatio.
+2. Change the agent file yourself, run the same trial or job again, and let the same judge
+   judge it.
 3. Add the retest:
 
 ```sh
@@ -99,7 +103,8 @@ count.
 
 A run folder with a `verdict.json` in it. The verdict says which of the other files
 are which, so the folder can be laid out as its judge likes. A run from Probatio has
-`trial.yaml`, `agent.md` and the scene in `before/`.
+`trial.yaml`, `agent.md` and the scene in `before/`. A run from Lapis has `job.yaml` in
+place of the trial.
 
 Every file except `verdict.json` counts for the fingerprint of the run, so that the same
 run is never counted twice. A run that is judged again is still the same run.
@@ -167,6 +172,9 @@ the fix too.
 - **A model without a name cannot be compared.** A verdict may leave the model out, as
   Probatio does when a breach shows in the files and no reply was logged. A retest must
   then leave it out too, and Liber cannot check that both runs used the same model.
+- **One real job that Lapis failed has gone all the way through.** It was confessed and
+  fixed, and the failure was not seen again in 3 runs. The failure was provoked, and it
+  was one easy job with one model.
 - **It cannot see how the runs were chosen.** If you leave out a guilty retest, the count
   is wrong.
 - Liber changes no agent and starts no run. The files in a run are content: whoever
